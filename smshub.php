@@ -118,7 +118,7 @@ function smshub_civicrm_disable() {
  *
  * @link https://docs.civicrm.org/dev/en/latest/hooks/hook_civicrm_upgrade
  */
-function smshub_civicrm_upgrade($op, CRM_Queue_Queue $queue = NULL) {
+function smshub_civicrm_upgrade($op, ?CRM_Queue_Queue $queue = NULL) {
   return _smshub_civix_civicrm_upgrade($op, $queue);
 }
 
@@ -178,11 +178,23 @@ function smshub_civicrm_xmlMenu(&$files) {
   _smshub_civix_civicrm_xmlMenu($files);
 }
 
-
 function smshub_civicrm_alterMailParams(&$params, $context) {
   $aa=$context;
 }
 
 function smshub_civicrm_alterMailer(&$mailer, $driver, $params) {
   $aa=$mailer;
+}
+
+/**
+ * (Delegated) Implements hook_civicrm_entityTypes().
+ */
+function _smshub_civix_civicrm_entityTypes(&$entityTypes) {
+  // Aucune entité à déclarer pour cette extension.
+}
+
+function _smshub_civix_civicrm_xmlMenu($files) {
+}
+
+function _smshub_civix_civicrm_disable() {
 }

@@ -79,6 +79,24 @@ class CRM_Smshub_ExtensionUtil {
 
 use CRM_Smshub_ExtensionUtil as E;
 
+spl_autoload_register('_smshub_civix_class_loader', TRUE, TRUE);
+
+function _smshub_civix_class_loader($class) {
+  if ($class === 'CRM_Smshub_DAO_Base') {
+    class_alias('CRM_Core_DAO_Base', 'CRM_Smshub_DAO_Base');
+    // ^^ Materialize concrete names -- encourage IDE's to pick up on this association.
+    return;
+  }
+
+  // This allows us to tap-in to the installation process (without incurring real file-reads on typical requests).
+  if (strpos($class, 'CiviMix\\Schema\\Smshub\\') === 0) {
+    // civimix-schema@5 is designed for backported use in download/activation workflows,
+    // where new revisions may become dynamically available.
+    pathload()->loadPackage('civimix-schema@5', TRUE);
+    CiviMix\Schema\loadClass($class);
+  }
+}
+
 /**
  * (Delegated) Implements hook_civicrm_config().
  *
@@ -105,35 +123,6 @@ function _smshub_civix_civicrm_config($config = NULL) {
 function _smshub_civix_civicrm_install() {
   _smshub_civix_civicrm_config();
   // Based on <compatibility>, this does not currently require mixin/polyfill.php.
-  if ($upgrader = _smshub_civix_upgrader()) {
-    $upgrader->onInstall();
-  }
-}
-
-/**
- * Implements hook_civicrm_postInstall().
- *
- * @link https://docs.civicrm.org/dev/en/latest/hooks/hook_civicrm_postInstall
- */
-function _smshub_civix_civicrm_postInstall() {
-  _smshub_civix_civicrm_config();
-  if ($upgrader = _smshub_civix_upgrader()) {
-    if (is_callable([$upgrader, 'onPostInstall'])) {
-      $upgrader->onPostInstall();
-    }
-  }
-}
-
-/**
- * Implements hook_civicrm_uninstall().
- *
- * @link https://docs.civicrm.org/dev/en/latest/hooks/hook_civicrm_uninstall
- */
-function _smshub_civix_civicrm_uninstall() {
-  _smshub_civix_civicrm_config();
-  if ($upgrader = _smshub_civix_upgrader()) {
-    $upgrader->onUninstall();
-  }
 }
 
 /**
@@ -144,44 +133,6 @@ function _smshub_civix_civicrm_uninstall() {
 function _smshub_civix_civicrm_enable(): void {
   _smshub_civix_civicrm_config();
   // Based on <compatibility>, this does not currently require mixin/polyfill.php.
-  if ($upgrader = _smshub_civix_upgrader()) {
-    if (is_callable([$upgrader, 'onEnable'])) {
-      $upgrader->onEnable();
-    }
-  }
-}
-
-/**
- * (Delegated) Implements hook_civicrm_disable().
- *
- * @link https://docs.civicrm.org/dev/en/latest/hooks/hook_civicrm_disable
- * @return mixed
- */
-function _smshub_civix_civicrm_disable() {
-  _smshub_civix_civicrm_config();
-  if ($upgrader = _smshub_civix_upgrader()) {
-    if (is_callable([$upgrader, 'onDisable'])) {
-      $upgrader->onDisable();
-    }
-  }
-}
-
-/**
- * (Delegated) Implements hook_civicrm_upgrade().
- *
- * @param $op string, the type of operation being performed; 'check' or 'enqueue'
- * @param $queue CRM_Queue_Queue, (for 'enqueue') the modifiable list of pending up upgrade tasks
- *
- * @return mixed
- *   based on op. for 'check', returns array(boolean) (TRUE if upgrades are pending)
- *   for 'enqueue', returns void
- *
- * @link https://docs.civicrm.org/dev/en/latest/hooks/hook_civicrm_upgrade
- */
-function _smshub_civix_civicrm_upgrade($op, CRM_Queue_Queue $queue = NULL) {
-  if ($upgrader = _smshub_civix_upgrader()) {
-    return $upgrader->onUpgrade($op, $queue);
-  }
 }
 
 /**
@@ -221,106 +172,4 @@ function _smshub_civix_insert_navigation_menu(&$menu, $path, $item) {
     }
     return $found;
   }
-}
-
-/**
- * (Delegated) Implements hook_civicrm_navigationMenu().
- */
-function _smshub_civix_navigationMenu(&$nodes) {
-  if (!is_callable(['CRM_Core_BAO_Navigation', 'fixNavigationMenu'])) {
-    _smshub_civix_fixNavigationMenu($nodes);
-  }
-}
-
-/**
- * Given a navigation menu, generate navIDs for any items which are
- * missing them.
- */
-function _smshub_civix_fixNavigationMenu(&$nodes) {
-  $maxNavID = 1;
-  array_walk_recursive($nodes, function($item, $key) use (&$maxNavID) {
-    if ($key === 'navID') {
-      $maxNavID = max($maxNavID, $item);
-    }
-  });
-  _smshub_civix_fixNavigationMenuItems($nodes, $maxNavID, NULL);
-}
-
-function _smshub_civix_fixNavigationMenuItems(&$nodes, &$maxNavID, $parentID) {
-  $origKeys = array_keys($nodes);
-  foreach ($origKeys as $origKey) {
-    if (!isset($nodes[$origKey]['attributes']['parentID']) && $parentID !== NULL) {
-      $nodes[$origKey]['attributes']['parentID'] = $parentID;
-    }
-    // If no navID, then assign navID and fix key.
-    if (!isset($nodes[$origKey]['attributes']['navID'])) {
-      $newKey = ++$maxNavID;
-      $nodes[$origKey]['attributes']['navID'] = $newKey;
-      $nodes[$newKey] = $nodes[$origKey];
-      unset($nodes[$origKey]);
-      $origKey = $newKey;
-    }
-    if (isset($nodes[$origKey]['child']) && is_array($nodes[$origKey]['child'])) {
-      _smshub_civix_fixNavigationMenuItems($nodes[$origKey]['child'], $maxNavID, $nodes[$origKey]['attributes']['navID']);
-    }
-  }
-}
-
-/**
- * @return CRM_Smshub_Upgrader
- */
-function _smshub_civix_upgrader() {
-  if (!file_exists(__DIR__ . '/CRM/Smshub/Upgrader.php')) {
-    return NULL;
-  }
-  else {
-    return CRM_Smshub_Upgrader_Base::instance();
-  }
-}
-
-/**
- * (Delegated) Implements hook_civicrm_entityTypes().
- *
- * Find any *.entityType.php files, merge their content, and return.
- *
- * @link https://docs.civicrm.org/dev/en/latest/hooks/hook_civicrm_entityTypes
- */
-function _smshub_civix_civicrm_entityTypes(&$entityTypes) {
-  $entityTypes = array_merge($entityTypes, [
-    'CRM_Smshub_DAO_SmsMessage' => [
-      'name' => 'SmsMessage',
-    'class' => 'CRM_Smshub_DAO_SmsMessage',
-    'table' => 'civicrm_sms_message',
-    ],
-  ]);
-}
-
-/**
- * (Delegated) Implements hook_civicrm_xmlMenu().
- *
- * @param $files array(string)
- *
- * @link http://wiki.civicrm.org/confluence/display/CRMDOC/hook_civicrm_xmlMenu
- */
-function _smshub_civix_civicrm_xmlMenu(&$files) {
-  foreach (_smshub_civix_glob(__DIR__ . '/xml/Menu/*.xml') as $file) {
-    $files[] = $file;
-  }
-}
-
-/**
- * Glob wrapper which is guaranteed to return an array.
- *
- * The documentation for glob() says, "On some systems it is impossible to
- * distinguish between empty match and an error." Anecdotally, the return
- * result for an empty match is sometimes array() and sometimes FALSE.
- * This wrapper provides consistency.
- *
- * @link http://php.net/glob
- * @param string $pattern
- * @return array, possibly empty
- */
-function _smshub_civix_glob($pattern) {
-  $result = glob($pattern);
-  return is_array($result) ? $result : array();
 }

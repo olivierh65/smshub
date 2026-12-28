@@ -27,7 +27,7 @@ class CRM_Smshub_Page_Send extends CRM_Core_Page {
       ->execute();
 
     if ($mailings->first()['sms_provider_id.password'] != $apiKey) {
-      echo "Permission denied";
+      echo "Permission denied : $apiKey";
       http_response_code(403);
       CRM_Utils_System::civiExit();
     }
